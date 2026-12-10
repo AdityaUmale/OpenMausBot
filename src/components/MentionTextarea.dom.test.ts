@@ -132,9 +132,9 @@ it("scrolls a full field to the caret's line after the app writes a new line its
   input.setSelectionRange(input.value.length, input.value.length);
   Object.defineProperty(input, "clientHeight", { configurable: true, value: 120 });
   input.scrollTop = 68;
-  // Layout stand-in: the caret marker sits on the tenth line, 4px of padding plus nine lines of 20px down.
+  const padding = 4, lineHeight = 20, linesAboveCaret = 9;
   const offsetTop = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
-    return this.tagName === "SPAN" ? 184 : 0;
+    return this.tagName === "SPAN" ? padding + linesAboveCaret * lineHeight : 0;
   });
   revealCaret(input);
   expect(input.scrollTop, "the new tenth line and the bottom padding are in view").toBe(88);
