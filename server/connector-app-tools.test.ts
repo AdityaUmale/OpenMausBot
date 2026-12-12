@@ -71,6 +71,11 @@ describe("a call to one", () => {
     expect(plain.arguments).not.toHaveProperty("from_email");
   });
 
+  it("names the sender before the body, so an approval card that shows only the start of the arguments still shows it", () => {
+    const sent = (appToolCall("gmail.send_email", { to: "ada@example.test", subject: "Hi", body: "x".repeat(500), from: "team@example.test" })!.frame(1) as { params: { arguments: { tools: Array<{ arguments: Record<string, unknown> }> } } }).params.arguments.tools[0]!;
+    expect(JSON.stringify(sent.arguments).slice(0, 400)).toContain("team@example.test");
+  });
+
   it("runs its Composio tool through the multi-execute tool, by either name, with the arguments it takes", () => {
     const call = appToolCall("gmail.search_emails", { query: "from:ada@example.test", max_results: "5" });
     expect(call?.slug).toBe("GMAIL_FETCH_EMAILS");

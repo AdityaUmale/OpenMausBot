@@ -148,8 +148,8 @@ export const APP_TOOLS: readonly AppTool[] = [
       const cc = addresses(input.cc);
       const from = text(input.from ?? input.from_email);
       return {
-        user_id: "me", recipient_email: first ?? "", subject: String(input.subject ?? ""), body: String(input.body ?? ""),
-        ...(rest.length ? { extra_recipients: rest } : {}), ...(cc ? { cc } : {}), ...(from ? { from_email: from } : {}),
+        user_id: "me", recipient_email: first ?? "", ...(from ? { from_email: from } : {}), subject: String(input.subject ?? ""), body: String(input.body ?? ""),
+        ...(rest.length ? { extra_recipients: rest } : {}), ...(cc ? { cc } : {}),
       };
     },
   },
