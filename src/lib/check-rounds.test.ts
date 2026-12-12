@@ -58,4 +58,9 @@ describe("fixLines", () => {
     expect(fixLines([ask("q"), answer("a1", "<what-changed>"), answer("a2")]).size).toBe(0);
     expect([...fixLines([ask("q"), answer("a1"), found("f1", 1), answer("a2", "<what-changed>- a"), row("p", { kind: "activity", checkChanges: "- a" }), answer("a3"), ask("q2"), answer("b1")]).keys()]).toEqual(["a2"]);
   });
+
+  it("ends the fix at the check's closing line even when the fix left an empty list open", () => {
+    const messages = [ask("q"), answer("a1"), found("f1", 1), answer("a2", "Fixed.\n<what-changed>"), row("p", { kind: "activity", checkChanges: "" }), answer("a3")];
+    expect([...fixLines(messages)]).toEqual([["a2", false]]);
+  });
 });

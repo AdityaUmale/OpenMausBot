@@ -141,7 +141,7 @@ describe("check before done", () => {
     expect(readFileSync(copy, "utf8")).toContain("She left at dawn.");
     expect(brief).toContain(`<result>\n${CHAPTER.trim()}\n</result>`);
     expect(brief).toContain("with no source, a claim the answer gives no ground for");
-    expect(f.posted).toEqual([{ name: "Checked by Vera · passed in round 1", ok: true, input: "Vera · round 1 of 3", output: "Pass - no issues.", ref: { botId: "v", threadId: "check-1" } }]);
+    expect(f.posted).toEqual([{ name: "Checked by Vera · passed in round 1", ok: true, input: "Vera · round 1 of 3", output: "Pass - no issues.", ref: { botId: "v", threadId: "check-1" }, changes: "" }]);
     expect(f.done).toEqual([CHAPTER.trim()]);
     expect(f.closed).toEqual([["check-1", true]]);
     expect(f.host.holds("chat")).toBe(false);
@@ -186,12 +186,19 @@ describe("check before done", () => {
     expect(f.posted.at(-1)!.changes).toBe(list);
   });
 
-  it("closes with no change list when the fix wrote none", async () => {
+  it("closes with an empty change list when the fix wrote none, so the closing line still ends the fix", async () => {
     const f = fixture({ checkerReplies: [{ text: "issues: 1\n1. dusk" }, { text: "pass" }], fixes: [{ text: "Fixed chapter, dawn." }] });
     await f.start();
-    expect(f.posted.at(-1)).not.toHaveProperty("changes");
+    expect(f.posted.at(-1)).toMatchObject({ name: "Checked by Vera · passed in round 2", changes: "" });
     expect(f.done).toEqual(["Fixed chapter, dawn."]);
   });
+
+  it("closes with an empty change list when the fix left a blank list open", async () => {
+    const f = fixture({ checkerReplies: [{ text: "issues: 1\n1. dusk" }, { text: "pass" }], fixes: [{ text: "Fixed chapter, dawn.\n<what-changed>\n" }] });
+    await f.start();
+    expect(f.posted.at(-1)).toMatchObject({ name: "Checked by Vera · passed in round 2", changes: "" });
+  });
+
 
   it("delivers the first answer when the fix wrote only a change list", async () => {
     const f = fixture({ checkerReplies: [{ text: "issues: 1\n1. dusk" }], fixes: [{ text: "<what-changed>- dusk -> dawn</what-changed>" }] });
@@ -206,7 +213,7 @@ describe("check before done", () => {
     await f.start();
     expect(f.runs.map((run) => run.kind)).toEqual(["check", "fix", "check", "fix", "check"]);
     expect(f.posted.map((line) => line.round)).toEqual([1, 2, undefined]);
-    expect(f.posted.at(-1)).toEqual({ name: "Checked by Vera · 1 issue still open after 3 rounds", ok: false, input: "Vera · round 3 of 3", output: "1 issue\n1. still b", ref: { botId: "v", threadId: "check-1" } });
+    expect(f.posted.at(-1)).toEqual({ name: "Checked by Vera · 1 issue still open after 3 rounds", ok: false, input: "Vera · round 3 of 3", output: "1 issue\n1. still b", ref: { botId: "v", threadId: "check-1" }, changes: "" });
     expect(f.done).toEqual(["Fix two."]);
   });
 
@@ -280,7 +287,7 @@ describe("check before done", () => {
     expect([f.posted, f.done]).toEqual([[], []]);
     expect(f.saved()).toEqual([]);
     await f.settle();
-    expect(f.posted).toEqual([{ name: "Not checked: the app restarted", ok: false, input: "", output: "" }]);
+    expect(f.posted).toEqual([{ name: "Not checked: the app restarted", ok: false, input: "", output: "", changes: "" }]);
     expect(f.done).toEqual(["The answer."]);
     expect(f.saved()).toEqual([]);
   });

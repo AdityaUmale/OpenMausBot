@@ -161,7 +161,7 @@ export function createCheckWork(deps: CheckWorkDeps) {
         name: deps.line(flow.threadId, closing.key, closing.params), ok: closing.ok,
         input: deps.line(flow.threadId, "server.checkWork.by", { checker: flow.label ?? flow.checker?.name ?? "", rounds: Math.max(flow.round, 1), max: CHECK_WORK_ROUNDS }),
         output: (flow.report ?? "").slice(0, REPORT_SHOWN), ...(flow.ran && flow.check ? { ref: flow.check } : {}),
-        ...(flow.changes.length ? { changes: flow.changes.join("\n\n") } : {}),
+        changes: flow.changes.join("\n\n"),
       });
       deps.done(flow.botId, flow.threadId, flow.answer);
     }
@@ -295,7 +295,7 @@ export function createCheckWork(deps: CheckWorkDeps) {
   if (cutShort.length) deps.timer(() => {
     for (const left of cutShort) {
       if (!deps.bot(left.botId) || !deps.exists(left)) continue;
-      deps.post(left.threadId, { name: deps.line(left.threadId, "server.checkWork.notChecked", { reason: deps.line(left.threadId, "server.checkWork.restarted") }), ok: false, input: "", output: "" });
+      deps.post(left.threadId, { name: deps.line(left.threadId, "server.checkWork.notChecked", { reason: deps.line(left.threadId, "server.checkWork.restarted") }), ok: false, input: "", output: "", changes: "" });
       deps.done(left.botId, left.threadId, left.answer, true);
     }
   }, 0);
