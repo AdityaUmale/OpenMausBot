@@ -140,14 +140,16 @@ export const APP_TOOLS: readonly AppTool[] = [
       subject: { type: "string" },
       body: { type: "string", description: "The text of the email." },
       cc: { type: "string", description: "Addresses to copy, separated by commas." },
+      from: { type: "string", description: "A send-as address set up in the person's Gmail to send from. Default the account's own address." },
     },
     required: ["to", "subject", "body"],
     args: (input) => {
       const [first, ...rest] = addresses(input.to ?? input.recipient_email) ?? [];
       const cc = addresses(input.cc);
+      const from = text(input.from ?? input.from_email);
       return {
         user_id: "me", recipient_email: first ?? "", subject: String(input.subject ?? ""), body: String(input.body ?? ""),
-        ...(rest.length ? { extra_recipients: rest } : {}), ...(cc ? { cc } : {}),
+        ...(rest.length ? { extra_recipients: rest } : {}), ...(cc ? { cc } : {}), ...(from ? { from_email: from } : {}),
       };
     },
   },

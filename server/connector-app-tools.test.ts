@@ -63,6 +63,14 @@ describe("a call to one", () => {
     });
   });
 
+  it("sends from the send-as address a bot names, and from the account's own address when it names none", () => {
+    expect(appToolCall("gmail.send_email", { to: "ada@example.test", subject: "Hi", body: "Hello", from: " team@example.test " })?.frame(1)).toMatchObject({
+      params: { arguments: { tools: [{ tool_slug: "GMAIL_SEND_EMAIL", arguments: { recipient_email: "ada@example.test", from_email: "team@example.test" } }] } },
+    });
+    const plain = (appToolCall("gmail.send_email", { to: "ada@example.test", subject: "Hi", body: "Hello", from: "" })!.frame(1) as { params: { arguments: { tools: Array<{ arguments: Record<string, unknown> }> } } }).params.arguments.tools[0]!;
+    expect(plain.arguments).not.toHaveProperty("from_email");
+  });
+
   it("runs its Composio tool through the multi-execute tool, by either name, with the arguments it takes", () => {
     const call = appToolCall("gmail.search_emails", { query: "from:ada@example.test", max_results: "5" });
     expect(call?.slug).toBe("GMAIL_FETCH_EMAILS");
