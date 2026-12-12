@@ -324,6 +324,15 @@ describe("a plugin's commands", () => {
     expect(skillMd("ship")).toContain("Ship $ARGUMENTS now.");
   });
 
+  it("describe a blank command by its /name, and one saved with a byte order mark by its first line", async () => {
+    const { plugin } = await send("/import", "POST", asFiles({ ...PLUGIN, "commands/ship.md": " \n\n", "commands/tidy.md": "\uFEFF\n# Tidy up\n" }));
+
+    expect(plugin!.commands!.map((item) => [item.name, item.description, item.error])).toEqual([
+      ["ship", "Runs /ship.", undefined],
+      ["tidy", "Tidy up", undefined],
+    ]);
+  });
+
   it("leave out a command whose /name another skill already has", async () => {
     createWorkspaceSkill({ name: "ship", dataDir });
     const { plugin } = await send("/import", "POST", asFiles(PLUGIN));
