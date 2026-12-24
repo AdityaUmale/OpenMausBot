@@ -2293,6 +2293,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             .then((sent) => {
               if (!("body" in sent)) return;
               const body = sent.body;
+              if (typeof body?.threadId !== "string" && !arrived()) throw new Error(t("chat.notice.steerUnconfirmed"));
               if (body?.message && typeof body.threadId === "string") {
                 rawDispatch({ type: "messageAdded", threadId: body.threadId, message: body.message });
                 rawDispatch({ type: "forkPanelMessage", threadId: body.threadId, message: body.message });

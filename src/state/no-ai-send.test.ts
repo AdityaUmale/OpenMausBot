@@ -46,3 +46,11 @@ it("shows any other refusal as the error it is", async () => {
   await vi.waitFor(() => expect(store.state.error).toBe("this thread is already working"));
   expect(store.state.notice).toBeNull();
 });
+
+it("warns about unconfirmed delivery and returns the draft for an empty success response", async () => {
+  answering(202, {});
+  const onError = vi.fn();
+  store.dispatch({ type: "send", botId: "maus", threadId: "t", text: "Hello", onError });
+  await vi.waitFor(() => expect(store.state.error).toBe("Delivery unconfirmed. Check the result before sending this again."));
+  expect(onError).toHaveBeenCalledOnce();
+});

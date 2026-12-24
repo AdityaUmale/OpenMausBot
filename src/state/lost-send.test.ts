@@ -64,3 +64,34 @@ it("keeps asking a send that failed across a network switch until the network is
   expect(JSON.parse(bodies[2]!).sendId).toBe(JSON.parse(bodies[0]!).sendId);
   expect(onError).not.toHaveBeenCalled();
 });
+
+it("returns the draft when the connection drops after the send headers without a receipt", async () => {
+  const request = vi.fn<typeof fetch>(async (path) => path === SEND
+    ? new Response('{"ok":true,"threadId":', { status: 202 }) : response({}));
+  const onError = vi.fn();
+  mount(request)(onError);
+  await flush();
+  expect(onError).toHaveBeenCalledOnce();
+  expect(request.mock.calls.filter(([path]) => path === SEND)).toHaveLength(1);
+});
+
+it.each([{ queued: true, queueId: "q" }, { handled: true }])("accepts a send receipt without a message %o", async (receipt) => {
+  const onError = vi.fn();
+  mount(async () => response({ ok: true, threadId: "thread", ...receipt }, 202))(onError);
+  await flush();
+  expect(onError).not.toHaveBeenCalled();
+});
+
+it("keeps a confirmed send when the same sendId gets an unreadable response", async () => {
+  initialState.bots = [{
+    id: "bot", threadId: "thread", name: "Test", title: "", description: "", notifications: true, unread: false, color: "green",
+    modelSelection: { instanceId: "fake", model: "m" }, tasks: [],
+    messages: [{ id: "server-copy", role: "user", kind: "text", text: "say ok6", at: 1, sendId: "send-0123456789abcdef" }],
+  }];
+  const onError = vi.fn();
+  const request = vi.fn<typeof fetch>(async () => new Response("", { status: 202 }));
+  mount(request)(onError);
+  await flush();
+  expect(request.mock.calls.some(([path]) => path === SEND)).toBe(true);
+  expect(onError).not.toHaveBeenCalled();
+});
