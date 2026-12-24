@@ -181,7 +181,7 @@ describe("a person's hold on the shared Local VM", () => {
           PATH: dirname(process.execPath), ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
           // The suite's shared compile cache (server/testing/setup.ts): each boot need not compile the server again.
           ...(process.env.NODE_COMPILE_CACHE ? { NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE } : {}),
-          HOME: home, USERPROFILE: home, OMB_DATA_DIR: data,
+          HOME: home, USERPROFILE: home, OMB_DATA_DIR: data, OMB_BUG_REPORT_URL: "http://127.0.0.1:9",
           APPDATA: join(home, "appdata"), LOCALAPPDATA: join(home, "localappdata"),
           TEMP: home, TMP: home, TMPDIR: home,
           OMB_PORT: String(port), OMB_WEBHOOK_PORT: String(port + 1), OMB_STATIC_DIR: ui, OMB_TEST_VM_STATE: stateFile,
@@ -239,6 +239,28 @@ describe("a person's hold on the shared Local VM", () => {
     if (child) await waitForExit(child, { signal: "SIGTERM" });
     if (boatServer) await new Promise<void>(resolve => boatServer.close(() => resolve()));
     if (home) await removeTempDir(home);
+  });
+
+  it.each(["shared", "per-bot"] as const)("only transfers the confirmed %s hold and rejects the previous lease", async mode => {
+    await setMode(mode);
+    const a = await newBot("Recover");
+    if (mode === "per-bot") vmState({ containers: ["shared", "bot:" + createHash("sha256").update(a.id).digest("hex")] });
+    const desktop = lease();
+    const mobile = lease();
+    const take = { action: "take", controlLeaseId: mobile };
+    expect((await control(api, a.id, { action: "take", controlLeaseId: desktop })).body.owned).toBe(true);
+    const conflict = await control(phone, a.id, take);
+    expect(conflict.body.owned).toBe(false);
+    expect(conflict.body.recovery).toBeTruthy();
+    const recover = { action: "recover", controlLeaseId: mobile, recovery: conflict.body.recovery };
+    expect((await control(api, a.id, recover)).status).toBe(403);
+    expect((await control(phone, a.id, { ...recover, recovery: "stale" })).status).toBe(409);
+    expect((await control(phone, a.id, recover)).body.owned).toBe(true);
+    expect((await control(api, a.id, { action: "release" })).status).toBe(409);
+    expect((await joinVm(a.id, desktop)).status).toBe(409);
+    expect((await joinVm(a.id, mobile)).status).toBe(200);
+    expect((await control(api, a.id, { action: "release", controlLeaseId: desktop })).body.released).toBe(false);
+    expect((await control(phone, a.id, { action: "release", controlLeaseId: mobile })).body.released).toBe(true);
   });
 
   it("a phone's take of one Auto bot holds the shared desktop for every bot, and its join and viewer open that desktop", async () => {

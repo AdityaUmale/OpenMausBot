@@ -618,7 +618,7 @@ import { createUndoRoutes } from "./routes/undo.ts";
 import { createDesktopViewer } from "./routes/desktop-viewer.ts";
 import { createUpgrades } from "./routes/upgrades.ts";
 import { createBrowserViews } from "./host/browser-views.ts";
-import { desktopViewerTargets, localVmSetupCommandsForAuth, localVmViewerStatus } from "./desktop-viewer-targets.ts";
+import { vmViewers } from "./vm-viewers.ts"; import { desktopViewerTargets, localVmSetupCommandsForAuth, localVmViewerStatus } from "./desktop-viewer-targets.ts";
 import { viewerTargetId } from "../shared/desktop-viewer.ts";
 import { createComputerPreviews } from "./computer-previews.ts";
 import { createAntigravityLeftoverRoutes } from "./routes/antigravity-leftovers.ts";
@@ -11336,7 +11336,7 @@ const { fillLoginForTurn } = createFillLoginTurn({
 async function localVmPayload(target: LocalVmTarget, auth: RequestAuth) {
   const status = localVmUpdates.describe(target, await containerComputerStatus(undefined, undefined, target));
   return {
-    ...localVmViewerStatus(status, auth),
+    ...localVmViewerStatus(await vmViewers.address(status, auth), auth),
     stop_reason: localVmStopReason(target.key, status),
     commands: localVmSetupCommandsForAuth(setupCommands(status.runtime, process.platform, target), auth),
     idle_timeout_ms: localVmIdleMs(),
@@ -12319,7 +12319,7 @@ ROUTES.push(
     hidesTarget: (auth, threadId) => visibleTo(viewerFor(auth)).hides(threadId),
     sharedVm,
     computerControl,
-    desktopViewerCloseForOwner: (sessionId, botId) => desktopViewer.closeForOwner(sessionId, botId),
+    vmRecovery: { owner: ownHome.owner, control: computerControl, disconnectTarget: desktopViewer.disconnectTarget }, desktopViewerCloseForOwner: (sessionId, botId) => desktopViewer.closeForOwner(sessionId, botId),
     cloudComputerPower,
     computerPreviews,
     claimTeamComputerLifecycle,

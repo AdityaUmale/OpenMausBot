@@ -6,7 +6,8 @@ import * as boat from "../boat.ts";
 import type { ComputerControl, ControlSnapshot } from "../computer-control.ts";
 import type { ComputerIdleTimer } from "../computer-idle.ts";
 import { localVmMode, type AppConfig } from "../config.ts";
-import { perBotLocalVmTarget } from "../container-computer.ts";
+import { vmViewers } from "../vm-viewers.ts";
+import { SHARED_LOCAL_VM_TARGET, perBotLocalVmTarget } from "../container-computer.ts";
 import { memberPerBotControlAllowed, memberPerBotViewerCloseAllowed } from "../desktop-viewer-targets.ts";
 import { resetBotCloudComputer } from "../host/cloud-computer-reset.ts";
 import type { createSharedVmControl } from "../host/shared-vm-control.ts";
@@ -40,6 +41,7 @@ export interface BotCloudComputerRouteDeps {
   hidesTarget(auth: RequestAuth, threadId: string): boolean;
   sharedVm: Pick<ReturnType<typeof createSharedVmControl>, "shown" | "botSnapshot" | "release" | "check" | "holdKey" | "takeRefusal" | "armed" | "computerKind">;
   computerControl: Pick<ComputerControl, "snapshot" | "release" | "take" | "acquireLease" | "releaseLease" | "beat">;
+  vmRecovery?: { owner(auth: RequestAuth): boolean; control: ComputerControl; disconnectTarget(id: string): Promise<void> };
   desktopViewerCloseForOwner(sessionId: string, botId: string): number;
   cloudComputerPower: {
     used(owner: string): void;
@@ -127,12 +129,15 @@ export function createBotCloudComputerRoutes(deps: BotCloudComputerRouteDeps): R
           const checked = ownerOrAdmin(auth) ? sharedVm.check(bot, threadId, controlLeaseId) : { ...computerControl.snapshot(bot.id), owned: computerControl.beat(bot.id, controlLeaseId) };
           return json(res, 200, shown(checked));
         }
-        if (action !== "take" && action !== "release") return json(res, 400, { error: "action must be take, release, or check" });
+        if (action !== "take" && action !== "release" && action !== "recover") return json(res, 400, { error: "action must be take, release, or check" });
         if (body.target !== undefined && (typeof body.target !== "string" || !DESKTOP_VIEWER_TARGET.test(body.target))) return json(res, 400, { error: "target is not a desktop" });
         if (!ownerOrAdmin(auth) && body.target !== undefined && body.target !== viewerTargetId(perBotLocalVmTarget(bot.id))) return json(res, 403, { error: "forbidden: this session lacks the admin scope" });
         const controlKey = sharedVm.holdKey(bot, threadId, body.target);
         if (controlKey === null) return json(res, 409, { error: "This conversation does not show that desktop" });
         if (!ownerOrAdmin(auth) && controlKey !== bot.id) return json(res, 403, { error: "forbidden: this session lacks the admin scope" });
+        if (action === "release" && deps.vmRecovery?.control.needsLeaseForRelease(controlKey)) {
+          return json(res, 409, { error: "Desktop control changed" });
+        }
         if (action === "release") return json(res, 200, shown(computerControl.release(controlKey)));
         if (boatLifecycleBusyBots.has(bot.id) || boatLifecycleBusyBots.has(boatKey)) {
           return json(res, 409, { error: "this bot's cloud computer is being changed — wait before taking control" });
@@ -140,9 +145,31 @@ export function createBotCloudComputerRoutes(deps: BotCloudComputerRouteDeps): R
         const refusal = sharedVm.takeRefusal(controlKey);
         if (refusal) return json(res, 409, { error: refusal });
         const phoneVm = sharedVm.armed(auth, bot, threadId, controlKey, body.target);
+        const owner = ownerOrAdmin(auth) && (auth.kind === "loopback"
+          ? Boolean(auth.companionDevice)
+          : deps.vmRecovery?.owner(auth) && !auth.session.token && auth.session.audience !== "guest" && (!auth.session.teamRole || auth.session.teamRole === "owner"));
+        const recovery = owner && phoneVm && !cloudHome && !body.target && localVmMode(cfg) !== "pool"
+          ? deps.vmRecovery : undefined;
+        if (action === "recover") {
+          if (!recovery) return json(res, 403, { error: "Only the owner can recover a Local VM" });
+          if (!controlLeaseId || typeof body.recovery !== "string") return json(res, 400, { error: "Confirmation required" });
+          const mode = localVmMode(cfg);
+          const id = viewerTargetId(mode === "shared" ? SHARED_LOCAL_VM_TARGET : perBotLocalVmTarget(bot.id));
+          const { control } = recovery;
+          const ok = await control.recoverVm(controlKey, controlLeaseId, body.recovery, async () => {
+            const active = () => control.ownsLease(controlKey, controlLeaseId);
+            return await vmViewers.drain(id, () => recovery.disconnectTarget(id), { lease: controlLeaseId, active })
+              && (auth.kind !== "session" || (sessions.isLive(auth.session.id) && recovery.owner(auth)))
+              && mode === localVmMode(cfg) && !!store.bot(bot.id) && !sharedVm.takeRefusal(controlKey)
+              && sharedVm.holdKey(store.bot(bot.id)!, threadId) === controlKey;
+          });
+          return ok ? json(res, 200, { ...shown(control.snapshot(controlKey)), owned: true, acquired: true })
+            : json(res, 409, { error: "Could not confirm the previous viewer disconnected. Check who has control." });
+        }
         if (!controlLeaseId) return phoneVm ? json(res, 400, { error: "A phone's take of a Local VM needs a controlLeaseId, so its hold can lapse when the phone goes away" }) : json(res, 200, shown(computerControl.take(controlKey, sharedVm.computerKind(bot, threadId, controlKey, body.target))));
         const result = computerControl.acquireLease(controlKey, controlLeaseId, { armed: phoneVm, computer: sharedVm.computerKind(bot, threadId, controlKey, body.target) });
-        return json(res, 200, { ...shown(result.snapshot), owned: result.owned, acquired: result.acquired, observed: result.observed });
+        return json(res, 200, { ...shown(result.snapshot), owned: result.owned, acquired: result.acquired, observed: result.observed,
+          recovery: !result.owned ? recovery?.control.vmChallenge(controlKey, controlLeaseId) : undefined });
       }
       return json(res, 405, { error: "method not allowed" });
     }

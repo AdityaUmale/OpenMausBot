@@ -4,6 +4,7 @@ import { request, type IncomingMessage } from "node:http";
 import type { Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { isSameOrigin, type RequestAuth } from "../request-auth.ts";
+import { vmViewers } from "../vm-viewers.ts";
 import { PASS, type RouteHandler } from "./table.ts";
 import { createUpgrades, type Upgrades } from "./upgrades.ts";
 
@@ -33,7 +34,7 @@ export function desktopViewerUrl(target: string, threadId?: string): string {
   return `/desktop-viewer#${params}`;
 }
 
-interface Viewer { socket: Socket; close: () => void; check: () => boolean; owner?: string; botId?: string }
+interface Viewer { target: string; peer?: Duplex; socket: Socket; close: () => void; check: () => boolean; owner?: string; botId?: string }
 
 export function createDesktopViewer(deps: {
   target: (id: string) => DesktopTarget | undefined;
@@ -82,7 +83,8 @@ export function createDesktopViewer(deps: {
     }
     const bound = botId === null ? undefined : deps.lease!(match[1], botId, controlLeaseId!, threadId);
     if (botId !== null && !bound) return json(res, 409, { error: "Take control of this computer first" });
-    const holds = () => bound?.() ?? true;
+    const holds = () => vmViewers.allowed(match[1], controlLeaseId ?? undefined) && (bound?.() ?? true);
+    if (!holds()) return json(res, 409, { error: "Desktop control changed" });
     const target = deps.target(match[1]);
     if (!target) return json(res, 404, { error: "Desktop not found" });
     const pending = upgrades.pending(req);
@@ -90,7 +92,7 @@ export function createDesktopViewer(deps: {
     const resolvedBotId = botId ?? deps.targetBotId?.(match[1]) ?? null;
     let upgrade: Viewer | undefined;
     if (pending) {
-      const viewer: Viewer = { socket: pending.socket, close: () => pending.socket.destroy(), check: () => deps.live(auth) && allowed() && holds() };
+      const viewer: Viewer = { target: match[1], socket: pending.socket, close: () => pending.socket.destroy(), check: () => deps.live(auth) && allowed() && holds() };
       if (auth.kind === "session") viewer.owner = auth.session.id;
       if (resolvedBotId !== null) viewer.botId = resolvedBotId;
       viewers.set(req, viewer);
@@ -159,6 +161,7 @@ export function createDesktopViewer(deps: {
       }
       clearTimeout(timeout);
       peer = remote;
+      upgrade.peer = remote;
       remote.once("error", upgrade.close);
       remote.once("close", upgrade.close);
       pending.release();
@@ -183,6 +186,17 @@ export function createDesktopViewer(deps: {
   return {
     route,
     attach: upgrades.attach,
+    async disconnectTarget(target: string) {
+      const closed: Promise<void>[] = [];
+      for (const viewer of viewers.values()) {
+        if (viewer.target !== target) continue;
+        for (const side of [viewer.socket, viewer.peer]) {
+          if (side && !side.closed) closed.push(new Promise(resolve => side.once("close", () => resolve())));
+        }
+        viewer.close();
+      }
+      await Promise.all(closed);
+    },
     closeForOwner: (owner: string, botId?: string) => {
       let closed = 0;
       for (const viewer of viewers.values()) {

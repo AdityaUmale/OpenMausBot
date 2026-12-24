@@ -542,3 +542,32 @@ it("excludes hidden bots and view-only/revoked access from member per-bot Local 
   expect(memberPerBotViewerCloseAllowed(memberAuth, { cloudHome: false, mode: "per-bot", hidden: false, level: "view" })).toBe(false);
   expect(memberPerBotViewerCloseAllowed(adminAuth, { cloudHome: false, mode: "per-bot", hidden: true, level: "none" })).toBe(true);
 });
+
+it("disconnects native and browser sockets before admitting the confirmed lease", async () => {
+  const { vmViewers } = await import("../vm-viewers.ts");
+  const { connect } = await import("node:net");
+  const status = { managed: true, network: "loopback", container: "running", target_key: "shared", viewer_url: `http://127.0.0.1:${desktopPort}/vnc.html` };
+  const local = { kind: "loopback", scopes: ["admin"] } as const;
+  const url = (await vmViewers.address(status, local)).viewer_url;
+  const port = Number(new URL(url).port);
+  expect(port).not.toBe(desktopPort);
+  const native = connect(port, "127.0.0.1");
+  await once(native, "connect");
+  const web = (await open()).socket!;
+  const closed = Promise.all([once(native, "close"), once(web, "close")]);
+  let active = true;
+  try {
+    expect(await vmViewers.drain("local/shared", () => viewer.disconnectTarget("local/shared"), {
+      lease, active: () => active,
+    })).toBe(true);
+    await closed;
+    expect((await open()).status).toBe(409);
+    expect((await vmViewers.address(status, local)).viewer_url).toBe("");
+    expect(vmViewers.allowed("local/shared", lease)).toBe(true);
+    expect(vmViewers.allowed("local/shared", "stale")).toBe(false);
+  } finally {
+    active = false;
+    native.destroy();
+    web.destroy();
+  }
+});
