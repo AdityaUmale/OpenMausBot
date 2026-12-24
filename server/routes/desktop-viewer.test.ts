@@ -571,3 +571,14 @@ it("disconnects native and browser sockets before admitting the confirmed lease"
     web.destroy();
   }
 });
+
+it("can open a fresh native viewer after a failed browser disconnect", async () => {
+  const { VmViewers } = await import("../vm-viewers.ts");
+  const registry = new VmViewers();
+  const status = { managed: true, network: "loopback", container: "running", target_key: "shared", viewer_url: `http://127.0.0.1:${desktopPort}/vnc.html` };
+  const local = { kind: "loopback", scopes: ["admin"] } as const;
+  await registry.address(status, local);
+  expect(await registry.drain("local/shared", async () => { throw new Error("disconnect failed"); })).toBe(false);
+  await registry.address(status, local);
+  expect(await registry.drain("local/shared", async () => {})).toBe(true);
+});

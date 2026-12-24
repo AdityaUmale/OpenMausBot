@@ -72,7 +72,12 @@ export class VmViewers {
       current = relay(port);
       this.native.set(id, current);
     }
-    url.port = String(await current.address);
+    try {
+      url.port = String(await current.address);
+    } catch {
+      if (this.native.get(id) === current) this.native.delete(id);
+      return unavailable;
+    }
     return this.native.get(id) === current && this.allowed(id, lease) ? { ...status, viewer_url: url.href } : unavailable;
   }
 
@@ -81,12 +86,12 @@ export class VmViewers {
     this.draining.add(id);
     try {
       const old = this.native.get(id);
-      await Promise.all([old?.stop(), closeBrowser()]);
-      if (old) this.native.delete(id);
+      const [native, browser] = await Promise.allSettled([old?.stop(), Promise.resolve().then(closeBrowser)]);
+      if (native.status === "rejected") return false;
+      this.native.delete(id);
+      if (browser.status === "rejected") return false;
       if (fence) this.fences.set(id, fence);
       return true;
-    } catch {
-      return false;
     } finally {
       this.draining.delete(id);
     }
