@@ -368,3 +368,48 @@ describe("computer control", () => {
     expect(changes.map((change) => change.botId).sort()).toEqual(["a", "desk"]);
   });
 });
+
+it("replaces only the confirmed VM hold after disconnect, with no unlocked gap", async () => {
+  const { control, changes } = tracked();
+  control.acquireLease("vm", "desktop", { computer: "vm" });
+  const challenge = control.vmChallenge("vm", "phone")!;
+  expect(challenge).toBeTruthy();
+  expect(await control.recoverVm("vm", "phone", challenge, async () => false)).toBe(false);
+  expect(control.ownsLease("vm", "desktop")).toBe(true);
+  expect(await control.recoverVm("vm", "phone", challenge, async () => {
+    expect(control.ownsLease("vm", "desktop")).toBe(true);
+    return true;
+  })).toBe(true);
+  expect(control.beat("vm", "desktop")).toBe(false);
+  expect(control.ownsLease("vm", "phone")).toBe(true);
+  expect(changes.every(change => change.snapshot.held)).toBe(true);
+  expect(await control.recoverVm("vm", "other", challenge, async () => true)).toBe(false);
+  control.release("vm");
+});
+
+it("refuses mixed machines and a changed holder during disconnect", async () => {
+  const { control } = tracked();
+  control.acquireLease("b", "first", { computer: "vm" });
+  const challenge = control.vmChallenge("b", "phone")!;
+  expect(await control.recoverVm("b", "phone", challenge, async () => {
+    control.release("b");
+    control.acquireLease("b", "second", { computer: "vm" });
+    return true;
+  })).toBe(false);
+  expect(control.ownsLease("b", "second")).toBe(true);
+  control.take("b", "boat");
+  expect(control.vmChallenge("b", "phone")).toBeUndefined();
+});
+
+it("does not accept an expired confirmation or a different device", async () => {
+  let now = 0;
+  const control = new ComputerControl(undefined, () => now);
+  control.take("b", "vm");
+  const nonce = control.vmChallenge("b", "phone")!;
+  const disconnect = vi.fn(async () => true);
+  expect(await control.recoverVm("b", "elsewhere", nonce, disconnect)).toBe(false);
+  now += 121_000;
+  expect(await control.recoverVm("b", "phone", nonce, disconnect)).toBe(false);
+  expect(disconnect).not.toHaveBeenCalled();
+  expect(control.snapshot("b").held).toBe(true);
+});

@@ -1,6 +1,7 @@
 import { z, type ZodString } from "zod";
 import * as boat from "../boat.ts";
 import { boatHealth } from "../boat-health.ts";
+import { vmViewers } from "../vm-viewers.ts";
 import type { ComputerControl } from "../computer-control.ts";
 import { isValidSshAlias, localVmMaxInstances, localVmMode, localVmResources, perBotLocalVmLimitProblem, type AppConfig } from "../config.ts";
 import {
@@ -359,7 +360,7 @@ export function createComputerRoutes(deps: ComputerRouteDeps): RouteHandler {
         }
         if (action === "stop" || action === "remove") localVmIdleFor(SHARED_LOCAL_VM_TARGET).cancel();
         return json(res, 200, {
-          ...localVmViewerStatus(status, auth),
+          ...localVmViewerStatus(await vmViewers.address(status, auth), auth),
           commands: setupCommands(status.runtime, process.platform, SHARED_LOCAL_VM_TARGET),
           idle_timeout_ms: localVmIdleMs(),
           mode: localVmMode(cfg),
@@ -484,7 +485,7 @@ export function createComputerRoutes(deps: ComputerRouteDeps): RouteHandler {
         }
         if (action === "stop" || action === "remove") localVmIdleFor(target).cancel();
         return json(res, 200, {
-          ...localVmViewerStatus(status, auth),
+          ...localVmViewerStatus(await vmViewers.address(status, auth), auth),
           commands: localVmSetupCommandsForAuth(setupCommands(status.runtime, process.platform, target), auth),
           idle_timeout_ms: localVmIdleMs(),
           mode: localVmMode(cfg),
@@ -542,7 +543,12 @@ export function createComputerRoutes(deps: ComputerRouteDeps): RouteHandler {
       }
       localVmIdleFor(target).touch();
       res.setHeader("cache-control", "private, no-store");
-      if (auth.kind === "loopback") return json(res, 200, { joinUrl: status.viewer_url });
+      const viewer = await vmViewers.address(status, auth, lease.data);
+      if (!viewer.viewer_url || !vmViewers.allowed(viewerTargetId(target), lease.data)
+        || !computerControl.beat(localVmLeaseKey(bot, threadId), lease.data)) {
+        return json(res, 409, { error: "Desktop control changed" });
+      }
+      if (auth.kind === "loopback") return json(res, 200, { joinUrl: viewer.viewer_url });
       const socket = new URLSearchParams({ botId: bot.id, ...(threadId ? { threadId } : {}), controlLeaseId: lease.data });
       return json(res, 200, {
         socketPath: `api/desktop-viewer/${viewerTargetId(target)}/websockify?${socket}`,

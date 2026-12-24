@@ -2,6 +2,7 @@
 // person holds control the bot's actions are refused, never queued: a queued click would land on whatever is under it later.
 // A plea is settled only by its sign-in card. In memory on purpose: a hold that survived a restart would brick the computer.
 
+import { randomUUID } from "node:crypto";
 import type { ComputerHelpRef } from "../shared/wire.ts";
 
 export interface ControlSnapshot {
@@ -42,6 +43,9 @@ interface Entry {
    * kind a hold has covered must ride with the hold. Absent for legacy holds and non-machine takes. */
   computers?: string[];
   observedComputers?: Map<string, Set<string>>;
+  recovery?: { nonce: string; lease: string; until: number };
+  disconnecting?: boolean;
+  recovered?: boolean;
   expiry?: ReturnType<typeof setTimeout>;
 }
 
@@ -150,6 +154,44 @@ export class ComputerControl {
     this.hold(botId, entry, controlLeaseId, options.computer);
     if (options.armed) this.beat(botId, controlLeaseId);
     return { snapshot: this.changed(botId), owned: true, acquired: true };
+  }
+
+  private canRecover(key: string, lease: string): boolean {
+    const kinds = this.heldComputer(key);
+    return kinds?.length === 1 && kinds[0] === "vm" && !this.ownsLease(key, lease);
+  }
+
+  /** A random challenge names one hold and one requesting device, never the existing lease. */
+  vmChallenge(key: string, lease: string): string | undefined {
+    const entry = this.entries.get(key);
+    if (!entry || entry.disconnecting || !this.canRecover(key, lease)) return;
+    entry.recovery = { nonce: randomUUID(), lease, until: this.now() + 120_000 };
+    return entry.recovery.nonce;
+  }
+
+  async recoverVm(key: string, lease: string, nonce: string, disconnect: () => Promise<boolean>): Promise<boolean> {
+    const entry = this.entries.get(key);
+    const valid = () => entry && this.entries.get(key) === entry && entry.recovery?.nonce === nonce
+      && entry.recovery.lease === lease && this.now() < entry.recovery.until && this.canRecover(key, lease);
+    if (!entry || entry.disconnecting || !valid()) return false;
+    entry.disconnecting = true;
+    try {
+      if (!await disconnect() || !valid()) return false;
+      clearTimeout(entry.expiry);
+      this.hold(key, entry, lease, "vm");
+      this.entries.get(key)!.recovered = true;
+      this.beat(key, lease);
+      this.changed(key);
+      return true;
+    } finally {
+      delete entry.disconnecting;
+    }
+  }
+
+  /** A delayed hand-back from a viewer without a lease cannot release a replacement. */
+  needsLeaseForRelease(key: string): boolean {
+    const entry = this.entries.get(key);
+    return !!(entry?.disconnecting || entry?.recovered);
   }
 
   /** The key whose hold this lease owns: the first, should a client reuse one lease for several takes. */
