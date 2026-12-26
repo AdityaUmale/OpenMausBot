@@ -587,20 +587,22 @@ describe("list_threads on a bot with many threads (server/routes/internal-thread
 });
 
 describe("close_thread with archive (server/routes/internal-threads.ts)", () => {
-  function setup(owned: Record<string, TaskRecord[]>, body: unknown, onPatch?: (task: TaskRecord, patch: Partial<TaskRecord>) => void) {
+  function setup(owned: Record<string, TaskRecord[]>, body: unknown, onPatch?: (task: TaskRecord, patch: Partial<TaskRecord>) => void, read?: (id?: string) => void) {
     const patches: Array<{ threadId: string; patch: Partial<TaskRecord> }> = [];
     const closed: string[] = [];
     const route = createInternalThreadRoutes({
       store: { groupByThread: () => undefined, bot: (id: string) => [lead, ops].find((bot) => bot.id === id), bots: [lead, ops], tasks: (id: string) => owned[id] ?? [],
         taskByThread: (botId: string, threadId: string) => owned[botId]?.find((one) => one.threadId === threadId) ?? null,
-        appendMessage: () => {}, patchTask: (botId: string, threadId: string, patch: Partial<TaskRecord>) => {
+        appendMessage: () => ({ id: "close-line" }), patchTask: (botId: string, threadId: string, patch: Partial<TaskRecord>) => {
           patches.push({ threadId, patch });
           const one = owned[botId]?.find((task) => task.threadId === threadId);
           if (one && onPatch) onPatch(one, patch);
+          return one;
         },
         setTaskClosedBy: (_botId: string, threadId: string) => { closed.push(threadId); } } as never,
       coordinator: { awaitingAnswer: () => false, activeDirect: () => false, releaseParkedIn: () => {} } as never,
-    roomFeedsBot: () => true,
+      prepareArchiveRead: (_, id) => read && Object.assign(() => read(id), { archiveReadId: "generation" }),
+      roomFeedsBot: () => true,
       from: lead, fromThreadId: "t-own", ownsThread: () => true, shown: () => true, mainThreadTasks: () => [],
       threadBusy: () => false, queuedThreadPosition: () => null, queuedReason: () => "", readBody: async () => body,
     });
@@ -614,6 +616,32 @@ describe("close_thread with archive (server/routes/internal-threads.ts)", () => 
     return { close, closed, archivedIds };
   }
   const opened = { botId: lead.id, name: lead.name, at: 5 };
+
+  it("applies the prepared read only after saving the archive", async () => {
+    const target = task("t-done", "Export CSV", opened);
+    const order: string[] = [];
+    const { close } = setup({ [ops.id]: [target] }, { archive: true }, (_, patch) => {
+      if (patch.archivedAt) order.push(patch.archiveReadId ?? "missing");
+    }, id => order.push(id ?? "missing"));
+    await close(target.threadId);
+    expect(order).toEqual(["generation", "close-line"]);
+  });
+
+  it("keeps the mark if the archive write fails", async () => {
+    const target = task("t-done", "Export CSV", opened);
+    let read = false;
+    const { close } = setup({ [ops.id]: [target] }, { archive: true }, () => { throw new Error("disk full"); }, () => { read = true; });
+    await expect(close(target.threadId)).rejects.toThrow("disk full");
+    expect(read).toBe(false);
+  });
+
+  it("preserves unread when archiving without a verified automation owner", async () => {
+    const target = { ...task("t-done", "Export CSV", opened), unread: true };
+    const { close } = setup({ [ops.id]: [target] }, { archive: true }, (item, patch) => Object.assign(item, patch));
+    expect((await close(target.threadId)).status).toBe(200);
+    expect(target.archivedAt).toBeDefined();
+    expect(target.unread).toBe(true);
+  });
 
   it("archives a thread it may close when asked, and only then", async () => {
     const owned = { [ops.id]: [task("t-done", "Export CSV", opened), task("t-keep", "Report", opened)] };
@@ -641,13 +669,14 @@ describe("close_thread with archive (server/routes/internal-threads.ts)", () => 
     expect(closed).toEqual(["t-pinned", "t-archived"]);
   });
 
-  it("reports the archive the finished-work listener made when clearing unread closes the thread", async () => {
+  it("keeps an unread handoff open for its reader after a plain close", async () => {
     const owned = { [ops.id]: [{ ...task("t-handoff", "Export CSV", opened), unread: true }] };
     const { close } = setup(owned, undefined, (one, patch) => {
       Object.assign(one, patch);
       if (patch.unread === false) one.archivedAt = 9;
     });
-    expect(await close("t-handoff")).toMatchObject({ status: 200, body: { closed: true, archived: true } });
+    expect(await close("t-handoff")).toMatchObject({ status: 200, body: { closed: true, archived: false } });
+    expect(owned[ops.id]![0]!.unread).toBe(true);
   });
 
   it("refuses an archive value that is not true or false", async () => {
@@ -728,13 +757,19 @@ describe("a room's threads for a bot (server/routes/internal-threads.ts)", () =>
     expect((await setup([]).list("room-9")).status).toBe(404);
   });
 
-  it("closes and archives a room thread it opened", async () => {
+  it("preserves room unread on a plain close", async () => {
+    const { close, unreadCleared } = setup([roomTask("t-mine", "Deploy notice", { openedByBotId: lead.id, unread: true })], {});
+    expect((await close("t-mine")).status).toBe(200);
+    expect(unreadCleared).toEqual([]);
+  });
+
+  it("closes and archives a room thread without clearing a shared mark for an unknown reader", async () => {
     const { close, patches, unreadCleared, appended } = setup([roomTask("t-mine", "Deploy notice", { openedByBotId: lead.id, unread: true })], { archive: true });
     const { status, body } = await close("t-mine");
     expect(status).toBe(200);
     expect(body).toMatchObject({ closed: true, room: true, closedNow: true, threadId: "t-mine", archived: true, archivedNow: true });
     expect(appended).toEqual(["t-mine"]);
-    expect(unreadCleared).toEqual(["t-mine"]);
+    expect(unreadCleared).toEqual([]);
     expect(patches.map(([, patch]) => patch)).toEqual([
       { closed: { at: expect.any(Number), by: { kind: "bot", id: lead.id, name: lead.name } } },
       { archivedAt: expect.any(Number) },
