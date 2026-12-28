@@ -1,3 +1,4 @@
+import { beginComposerSend } from "../lib/quit-sends";
 import type { Dispatch } from "react";
 import { noteNewChatLanding } from "@/lib/drafts";
 import { isBotLimitRefusal } from "@/lib/bot-limit";
@@ -113,7 +114,11 @@ type Effects = {
 export function createNewChat(effects: Effects) {
   const making = new Map<number, Promise<string>>(), heldWhileMaking = new Map<number, HeldAction[]>();
   const keys = new Map<number, string>(), prepared = new Map<number, { botId: string; threadId: Promise<string | null> }>();
-  const firstSends = new Map<number, Extract<Action, { type: "send" }>>(), failed = new Set<number>();
+  const firstSends = new Map<number, Extract<Action, { type: "send" }>>(), failed = new Map<number, () => void>();
+  const clearFailure = (session: number) => {
+    failed.get(session)?.();
+    return failed.delete(session);
+  };
   let sessions = 0;
   const keyOf = (session: number) => keys.get(session) ?? keys.set(session, randomUuid()).get(session)!;
   /** A blank chat left without a send: the conversation it made ahead goes. */
@@ -126,7 +131,7 @@ export function createNewChat(effects: Effects) {
     }
     for (const session of [...keys.keys(), ...firstSends.keys()]) {
       if (session === open || making.has(session)) continue;
-      if (failed.delete(session)) firstSends.get(session)?.onError?.();
+      if (clearFailure(session)) firstSends.get(session)?.onError?.();
       keys.delete(session);
       firstSends.delete(session);
     }
@@ -196,7 +201,7 @@ export function createNewChat(effects: Effects) {
       if (open?.botId !== action.botId) return true;
       if (action.type === "retryNewChat") {
         const first = firstSends.get(open.session);
-        if (first && open.pending?.failed) { failed.delete(open.session); run({ ...first, threadId: state.bots.find((bot) => bot.id === first.botId)?.threadId }); }
+        if (first && open.pending?.failed) { clearFailure(open.session); run({ ...first, threadId: state.bots.find((bot) => bot.id === first.botId)?.threadId }); }
         return true;
       }
       if (!making.has(open.session) && !prepared.has(open.session) && !open.pending) {
@@ -231,9 +236,11 @@ export function createNewChat(effects: Effects) {
     const sending = { ...action, startedAt: Date.now(), sendId: action.sendId ?? randomUuid() };
     const first = !open.pending || open.pending.failed ? sending : null;
     if (first) {
+      clearFailure(open.session);
       firstSends.set(open.session, first);
       effects.rawDispatch({ type: "newChatPending", session: open.session, pending: { message: optimisticUserMessage(first.text, first.sendId) } });
     }
+    const finish = beginComposerSend();
     made.then((threadId) => {
       if (isNewChatThread(sending.threadId)) noteNewChatLanding(sending.sendId, threadId);
       effects.dispatch({ ...sending, threadId });
@@ -241,14 +248,14 @@ export function createNewChat(effects: Effects) {
       const still = effects.state().newChat;
       // A refusal the app explains elsewhere (the bot limit, no AI to answer) gives the message back as before.
       if (first && still?.session === open.session && still.pending?.message.sendId === first.sendId && !isBotLimitRefusal(error) && !isNoAiRefusal(error)) {
-        failed.add(open.session);
+        failed.set(open.session, beginComposerSend());
         effects.rawDispatch({ type: "newChatPending", session: open.session, pending: { message: still.pending.message, failed: error instanceof Error ? error.message : String(error) } });
         return;
       }
       if (first && still?.session === open.session) effects.rawDispatch({ type: "newChatPending", session: open.session, pending: null });
       effects.showError(error);
       sending.onError?.();
-    });
+    }).finally(finish);
     return true;
   };
   return (action: Action): boolean => {

@@ -1,3 +1,4 @@
+import { reportFailedSends } from "./quit-sends.js";
 import { useCallback, useEffect, useState, useSyncExternalStore, type SetStateAction } from "react";
 import type { PointedItem } from "../../shared/file-comment.js";
 import type { FollowUp } from "../../shared/follow-up.js";
@@ -562,6 +563,7 @@ function subscribeToDraftRestores(id: string, listener: DraftRestoreListener): (
 }
 
 function publishFailedSends(id: string): void {
+  reportFailedSends(failedSends.size > 0);
   const sends = failedSends.get(id) ?? [];
   for (const listener of failedSendListeners.get(id) ?? []) listener(sends);
 }

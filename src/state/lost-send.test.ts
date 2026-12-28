@@ -64,3 +64,20 @@ it("keeps asking a send that failed across a network switch until the network is
   expect(JSON.parse(bodies[2]!).sendId).toBe(JSON.parse(bodies[0]!).sendId);
   expect(onError).not.toHaveBeenCalled();
 });
+
+it("warns before quit until both a pending send and another chat's failed send are resolved", async () => {
+  const { rememberFailedComposerSend, forgetFailedComposerSend } = await import("../lib/drafts");
+  const receipt = Promise.withResolvers<Response>();
+  const send = mount(async path => path === SEND ? receipt.promise : response({}));
+  const setUnresolvedSends = vi.fn();
+  Object.assign(window, { ogb: { setUnresolvedSends } });
+  send(vi.fn());
+  await flush();
+  expect(setUnresolvedSends).toHaveBeenCalledWith(true);
+  const failed = rememberFailedComposerSend("other", { sendId: "other-send", threadId: "other", text: "private", requestText: "private" });
+  receipt.resolve(response({ queued: true, queueId: "q", threadId: "thread" }));
+  await flush();
+  expect(setUnresolvedSends.mock.calls).toEqual([[true]]);
+  forgetFailedComposerSend("other", failed.id);
+  expect(setUnresolvedSends.mock.calls).toEqual([[true], [false]]);
+});

@@ -1,4 +1,6 @@
 {
+  "native.quit.stay": "留下",
+  "native.quit.unsent": "部分訊息仍在傳送或傳送失敗。現在結束程式可能會遺失這些訊息。",
   "cloudSuggestion.result": "想在電腦關機後也能執行嗎？你可以將這個機器人和它的排程移到雲端。",
   "cloudSuggestion.phone": "手機連線到這台電腦。使用雲端後，即使電腦關機，你也能使用機器人。",
   "server.routines.personalReset": "Team Cloud 無法偵測個人 Claude 用量上限何時重設。請選擇具體時間。",

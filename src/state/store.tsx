@@ -24,6 +24,7 @@ import { bumpThreadUpdatedAt, mergeTaskStamps, rewindThreadUpdatedAt } from "./t
 import { botOpensTo, prepareThreadSwitch, threadReveal, closeTrayUnlessShown, closeUnpinnedTray, dropPendingSwitch, focusSwitchedWait, openBot, openThread, visibleNotificationThread, withRememberedTrayPin } from "./thread-navigation";
 import { patchGroupTask, pinGroupMessage, pinGroupMessagePath } from "./thread-edits"; import { unreadBeyondFrame, wholeBotFrame } from "./bot-thread-frame";
 import type { EngineInstall } from "./engine-install"; import { holdRestoredUnread, launchNavigation } from "./read-visible";
+import { beginComposerSend } from "../lib/quit-sends";
 import { leafAfterOptimisticRollback, optimisticMessageId, optimisticUserMessage, sendArrived, sendReconciled } from "./optimistic-send";
 import { applyDirectSendReceipt, applySteerQueuedReceipt } from "./send-receipt";
 import { applyRoomSnapshot, patchedGroups, roomAnswers, type GroupSnapshotAction } from "./room-frames";
@@ -2299,12 +2300,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               });
             })
             .catch((error) => {
-              if (threadId) {
-                rawDispatch({ type: "optimisticMessageRemoved", threadId, sendId });
-              }
+              if (threadId) rawDispatch({ type: "optimisticMessageRemoved", threadId, sendId });
               showError(error);
               action.onError?.();
-            });
+            }).finally(beginComposerSend());
           break;
         }
         case "editMessage": {
@@ -2547,12 +2546,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               }
             })
             .catch((error) => {
-              if (threadId) {
-                rawDispatch({ type: "optimisticMessageRemoved", threadId, sendId });
-              }
+              if (threadId) rawDispatch({ type: "optimisticMessageRemoved", threadId, sendId });
               showError(error);
               action.onError?.();
-            });
+            }).finally(beginComposerSend());
           break;
         }
         case "patchGroup":

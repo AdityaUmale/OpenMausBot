@@ -1,3 +1,4 @@
+import { installQuitWarning } from "./quit-sends.mjs";
 import { launchRecord } from "./launch-record-main.mjs"; import { app, autoUpdater as nativeAutoUpdater, BrowserWindow, Tray, WebContentsView, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, net, powerMonitor, powerSaveBlocker, safeStorage, screen, session, shell, systemPreferences, utilityProcess, nativeTheme, webContents as electronWebContents } from "electron"; import { createBrowserPanes, fromAppWindow } from "./browser-pane-main.mjs";
 import { installPlacePage, isPlacePage, pageOf, pageSize, pageToWindow, pageViewWanted, placePage, placePageIn, placePageIsLocal, placeWindowPreferences, windowOf } from "./place-page.mjs"; import { watchRendererSmoke } from "./renderer-smoke.mjs";
 import { createRequire } from "node:module";
@@ -2920,14 +2921,13 @@ app.whenReady().then(async () => { launchRecord.mark("ready"); quietCloudFetch.i
 }).finally(() => allWindowsClosedQuit.settleStartup());
 
 const allWindowsClosedQuit = createAllWindowsClosedQuit({
-  app,
-  allWindows: () => appWindows(), stayOpen: () => hiddenStart || alwaysOnHome.on() || (restoreStarts.line() !== null && Boolean(desktopTray || linuxTray)), reopen: () => restoreStarts.line() !== null && !desktopTray && !linuxTray && Boolean(createWindow({ deferNavigation: true })), // mid-restore: kept open only where a tray shows it, else a window comes back during startup
+  app, allWindows: () => appWindows(), stayOpen: () => hiddenStart || alwaysOnHome.on() || (restoreStarts.line() !== null && Boolean(desktopTray || linuxTray)), reopen: () => restoreStarts.line() !== null && !desktopTray && !linuxTray && Boolean(createWindow({ deferNavigation: true })), // mid-restore: kept open only where a tray shows it, else a window comes back during startup
 });
 
 // The embedded CUA daemon's async cleanup cannot run after the host exits, so the first quit waits for it (capped).
 const CUA_STOP_TIMEOUT_MS = 2500;
-let cuaCleanedUp = false;
-let signalQuitRequested = false;
+let cuaCleanedUp = false, signalQuitRequested = false;
+const stayForSends = installQuitWarning({ ipcMain, page: placePage, dialog, t: nativeT, app });
 
 // Linux package managers and watchdogs stop apps with SIGTERM/SIGINT: the first becomes a normal quit,
 // a second keeps Node's default force-quit (`once` listeners).
@@ -2940,10 +2940,10 @@ process.once("SIGINT", requestSignalQuit);
 process.once("SIGTERM", requestSignalQuit);
 
 app.on("before-quit", (e) => {
+  if (!desktopShutdownStarted && !signalQuitRequested && stayForSends()) return e.preventDefault();
   talk.close(); chatBubble.close(); browserPanes.closeAll();
   desktopShutdownStarted = true;
-  startupScreen?.dispose();
-  companyBackupSchedule?.close();
+  startupScreen?.dispose(); companyBackupSchedule?.close();
   orgLibrary?.close();
   managedDesktop?.close();
   accountRing.close(); cloudAccount?.close(); oneHome.close(); ownHome?.close(); twoPlaces?.close(); homeWindow.close(); placesTogether.close(); togetherBackground.close(); botLink?.close();
