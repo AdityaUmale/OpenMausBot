@@ -392,6 +392,6 @@ test("main keeps the bubble in its own file, offers it in the Window menu and th
   const flush = main.indexOf("if (bubbleOpenWaiting && !desktopShutdownStarted) { bubbleOpenWaiting = false; revealForLink(); }");
   assert.ok(handler > serverStart && flush > handler, "an Open from the bubble during startup opens the window once the handler exists");
   assert.match(main, /talk\.skin\(skin\); chatBubble\.skin\(skin\);/);
-  assert.match(main, /app\.on\("before-quit", \(e\) => \{\s*talk\.close\(\); chatBubble\.close\(\);/);
+  assert.match(main, /app\.on\("before-quit", \(e\) => \{\s*if \(!desktopShutdownStarted && !signalQuitRequested && stayForSends\(\)\) return e\.preventDefault\(\);\s*talk\.close\(\); chatBubble\.close\(\);/);
   assert.doesNotMatch(main, /desktop-prefs\.json"\)\)[^;]*chatBubble/);
 });

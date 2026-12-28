@@ -1,4 +1,6 @@
 {
+  "native.quit.stay": "Ficar",
+  "native.quit.unsent": "Algumas mensagens ainda estão sendo enviadas ou não puderam ser enviadas. Se sair agora, você poderá perdê-las.",
   "cloudSuggestion.result": "Quer executar esta tarefa com o computador desligado? Você pode mover este bot e suas rotinas para a Cloud.",
   "cloudSuggestion.phone": "Seu celular se conecta a este computador. Com a Cloud, você pode usar seus bots mesmo com o computador desligado.",
   "server.routines.personalReset": "O Team Cloud não detecta quando seu limite pessoal do Claude é redefinido. Escolha um horário.",

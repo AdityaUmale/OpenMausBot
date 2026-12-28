@@ -1,4 +1,6 @@
 {
+  "native.quit.stay": "Kal",
+  "native.quit.unsent": "Bazı mesajlar hâlâ gönderiliyor veya gönderilemedi. Şimdi çıkarsanız bu mesajları kaybedebilirsiniz.",
   "cloudSuggestion.result": "Bilgisayarın kapalıyken de çalışsın mı? Bu botu ve rutinlerini Cloud’a taşıyabilirsin.",
   "cloudSuggestion.phone": "Telefonun bu bilgisayara bağlanıyor. Cloud ile bilgisayarın kapalıyken de botlarını kullanabilirsin.",
   "server.routines.personalReset": "Team Cloud kişisel Claude limitinizin ne zaman sıfırlandığını algılayamaz. Bir saat seçin.",

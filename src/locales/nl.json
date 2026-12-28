@@ -1,4 +1,6 @@
 {
+  "native.quit.stay": "Blijven",
+  "native.quit.unsent": "Sommige berichten worden nog verzonden of konden niet worden verzonden. Als je nu stopt, kun je ze kwijtraken.",
   "cloudSuggestion.result": "Wil je dat dit ook werkt als je computer uitstaat? Je kunt deze bot en zijn routines naar de Cloud verplaatsen.",
   "cloudSuggestion.phone": "Je telefoon maakt verbinding met deze computer. Met de Cloud kun je je bots ook gebruiken als deze computer uitstaat.",
   "server.routines.personalReset": "Team Cloud kan niet zien wanneer je persoonlijke Claude-limiet wordt gereset. Kies een tijdstip.",

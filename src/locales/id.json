@@ -1,4 +1,6 @@
 {
+  "native.quit.stay": "Tetap di sini",
+  "native.quit.unsent": "Beberapa pesan masih dikirim atau gagal terkirim. Jika keluar sekarang, Anda mungkin kehilangan pesan tersebut.",
   "cloudSuggestion.result": "Ingin tugas ini tetap berjalan saat komputer mati? Kamu bisa memindahkan bot ini dan rutinitasnya ke Cloud.",
   "cloudSuggestion.phone": "Ponselmu terhubung ke komputer ini. Dengan Cloud, kamu bisa menggunakan bot meski komputer ini mati.",
   "server.routines.personalReset": "Team Cloud tidak dapat mendeteksi kapan batas Claude pribadi Anda direset. Pilih waktu.",

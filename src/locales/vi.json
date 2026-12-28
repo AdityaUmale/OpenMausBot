@@ -1,4 +1,6 @@
 {
+  "native.quit.stay": "Ở lại",
+  "native.quit.unsent": "Một số tin nhắn vẫn đang được gửi hoặc gửi không thành công. Nếu thoát bây giờ, bạn có thể mất các tin nhắn này.",
   "cloudSuggestion.result": "Bạn muốn tác vụ này chạy ngay cả khi máy tính tắt? Bạn có thể chuyển bot này và các tác vụ định kỳ sang Cloud.",
   "cloudSuggestion.phone": "Điện thoại kết nối với máy tính này. Với Cloud, bạn có thể dùng bot ngay cả khi máy tính tắt.",
   "server.routines.personalReset": "Team Cloud không thể xác định khi nào hạn mức Claude cá nhân của bạn được đặt lại. Hãy chọn giờ.",
