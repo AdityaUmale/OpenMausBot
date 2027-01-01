@@ -270,6 +270,18 @@ describe("@Ben", () => {
     expect(f.notified).toEqual([]);
   });
 
+  it("marks only the tagged room member for push and keeps the original speaker", () => {
+    const f = fixture();
+    f.team.notifyWork("room-thread", key(BEN.email), "Review it");
+    const line = f.store.appendMessage("room-thread", {
+      role: "bot", kind: "text", text: "@Ben review this. @Ben please.", turnId: "tag",
+      from: { botId: "scout", name: "Scout", color: "red" },
+    });
+    expect(f.tags).toEqual([]);
+    f.store.patchMessage("room-thread", line.id, { turnTerminal: true, turnSucceeded: true });
+    expect(f.tags).toEqual([[key(BEN.email), { botId: "scout", botName: "Scout", threadId: "room-thread", groupId: "room" }]]);
+  });
+
   it("reads a bot's settled reply once, and only where the person can see it", () => {
     const f = fixture();
     const reply = f.store.appendMessage("scout-main", { role: "bot", kind: "text", text: "Done. @Ben please review.", turnId: "t1" });

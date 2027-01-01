@@ -41,6 +41,7 @@ async function boot(env: Record<string, string>, features: Record<string, boolea
     features: { smartSetupChoices: false, ...features },
     instances: {
       quick: { driver: "claudeAgent", displayName: "Quick fixture", environment: { FAKE_CLAUDE_MODE: "happy", FAKE_CLAUDE_REPLIES: JSON.stringify(Array.from({ length: 8 }, () => SECRET_REPLY)) }, config: { cli: FAKE_CLAUDE } },
+      tagger: { driver: "claudeAgent", displayName: "Tagger fixture", environment: { FAKE_CLAUDE_MODE: "happy", FAKE_CLAUDE_REPLIES: JSON.stringify(Array.from({ length: 8 }, () => "@you PRIVATE-REPLY-TEXT")) }, config: { cli: FAKE_CLAUDE } },
       slow: { driver: "claudeAgent", displayName: "Slow fixture", environment: { FAKE_CLAUDE_MODE: "slow", FAKE_CLAUDE_SLOW_FINISH_GATE: join(home, "finish-gate") }, config: { cli: FAKE_CLAUDE } },
       curious: { driver: "customAcp", displayName: "Curious fixture", environment: { FAKE_ACP_MODELS: "fake-model", FAKE_ACP_MODE: "question" }, config: { cli: FAKE_ACP, fullAuto: true } },
     },
@@ -50,6 +51,7 @@ async function boot(env: Record<string, string>, features: Record<string, boolea
   const child = spawn(process.execPath, [...nodeArgs, join(SERVER_DIR, "index.ts")], {
     cwd: ROOT,
     env: {
+      OMB_BUG_REPORT_URL: "http://127.0.0.1:18999/devs-sink",
       ...(process.env.NODE_COMPILE_CACHE ? { NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE } : {}),
       ...(process.env.PATH ? { PATH: process.env.PATH } : {}),
       ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
@@ -333,4 +335,18 @@ describe("Live Activities by push", () => {
     expect(JSON.stringify(activityPushes())).not.toContain("PRIVATE-REPLY-TEXT");
     await expect.poll(() => stub.pushes.at(-1), { timeout: 10_000 }).toEqual({ path: "/v1/installations/self/push/unregister", body: { v: 1, platform: "apns", token: ACTIVITY } });
   }, 90_000);
+
+  it("wakes a disconnected iPhone with the tagged room and no excerpt", async () => {
+    const phone = await pair(on, "Mention phone");
+    const token = "b8".repeat(32);
+    expect((await api(on, "PUT", "/api/push/device", { platform: "apns", token, kinds: ["done"] }, phone.token)).body.relay).toBe("registered");
+    const bot = await createBot(on, "Tagger", "tagger", "claude-sonnet-5");
+    const room = (await api(on, "POST", "/api/groups", {
+      name: "Spec Review", memberIds: [bot.id], setup: { bulletin: "", defaultResponder: { kind: "everyone" } },
+    })).body.group;
+    expect((await api(on, "POST", `/api/groups/${room.id}/messages`, { text: "where are we?" })).status).toBe(202);
+    await expect.poll(() => sends().filter((call) => call.body.token === token).map((call) => call.body.notification), { timeout: 15_000 }).toEqual([
+      { kind: "done", title: "Tagger mentioned you", botId: bot.id, botName: "Tagger", threadId: room.threadId, roomId: room.id, roomName: room.name },
+    ]);
+  }, 30_000);
 });

@@ -113,6 +113,15 @@ type MentionSource = {
   bot(id: string): { name: string; hidden?: boolean } | null | undefined;
 };
 
+/** Server-only origin of a personal tag. Inbox notifications can name a different bot and thread. */
+export type RoomMention = { botId: string; botName: string; threadId: string; groupId: string };
+
+export function currentRoomMention(store: Pick<import("./store.ts").Store, "groupByThread" | "bot">, tag: RoomMention): boolean {
+  const room = store.groupByThread(tag.threadId);
+  const bot = store.bot(tag.botId);
+  return !!bot && bot.notifications !== false && !!room && !room.dm && room.id === tag.groupId && room.memberIds.includes(tag.botId);
+}
+
 export function buildMentionNotification(
   source: MentionSource,
   bot: Omit<NotifyBot, "threadId"> & { avatarUrl?: string },

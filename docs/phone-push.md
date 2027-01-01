@@ -86,7 +86,7 @@ person.
    - is this one of the kinds a closed app is woken for: an **approval**, a
      **question**, a **sign-in** request, a **finished reply** (`done`), a
      bot's **suggestion**, something it **watches** in a connected app, or the
-     **brief** (all three sent as `done`);
+     **brief** (all three sent as `done`), or an explicit group tag on iPhone;
    - did this phone ask for this kind (its own Settings switches; see
      "Suggestions, what a bot watches, and the brief");
    - does this phone hold a live event stream right now, one it has not said
@@ -148,6 +148,14 @@ What the lock screen reads, by kind:
   video", or for a roundup "Scout: New in your Gmail"; on a phone that never sent
   `watch: true`, "Scout has news for you"
 - the brief: "MausBot has something for you"
+
+**Group mentions on iPhone.** When a bot tags you in a group reply, an iPhone
+with finished replies enabled can show “Scout mentioned you” and open the
+original room. The alert uses `done` and carries no excerpt or preview key.
+A personal space uses its existing personal tags such as `@you`. In a team,
+only the named member with access to the room gets the alert. Muting the
+speaking bot still silences it. Ordinary group replies and inbox handoffs
+stay quiet.
 
 **Suggestions, what a bot watches, and the brief.** The relay, the Admin and
 released phones know none of these kinds, so all go out as `done`, with a title
@@ -736,7 +744,7 @@ needed.
   computer is what notices the event and asks for the push; a sleeping Mac
   notices nothing. A Cloud runs all the time, so a Cloud's phones get pushes
   whenever its bots work (its Admin relays for it, see "Cloud homes").
-- **No push for other kinds** (mentions, routine failures, waits, notices).
+- **No push for other kinds** (other mentions, routine failures, waits, notices).
   They arrive as today while the app is connected.
 - **No badge counts from push.** The badge is updated when the app runs.
 - **No delivery guarantee.** Apple and Google may delay or drop a push (low

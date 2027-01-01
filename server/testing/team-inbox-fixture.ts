@@ -87,6 +87,7 @@ export function teamInbox(options: { team?: boolean; place?: boolean; named?: Te
     onChange: (listener: (change: StoreChange) => void) => { listeners.add(listener); return () => listeners.delete(listener); },
   };
   const people: Array<{ email: string; role: "owner" | "admin" | "member"; name: string; leftAt?: number }> = [CLEO, BEN, ADA, CARL];
+  const tags: unknown[] = [];
   const notified: Notification[] = [];
   const continued: Array<{ botId: string; threadId: string; text: string; from: { botId: string; name: string }; relay: Message["relay"] }> = [];
   const audienceOf = (threadId: string): Audience => audiences.get(threadId) ?? (starters.has(threadId) ? memberAudience(starters.get(threadId)!) : "team");
@@ -116,7 +117,7 @@ export function teamInbox(options: { team?: boolean; place?: boolean; named?: Te
         return audience === memberAudience(key(person.email));
       },
     }),
-    notify: (notification) => { notified.push(notification); },
+    notify: (notification, how) => { notified.push(notification); if (how?.roomMention) tags.push([notification.forPerson, how.roomMention]); },
     inbox: {
       askedPerson: (botId, threadId) => {
         const member = audienceMember(audienceOf(threadId));
@@ -141,7 +142,7 @@ export function teamInbox(options: { team?: boolean; place?: boolean; named?: Te
   const inboxOf = (who: { email: string }) => team.inbox.home(key(who.email))!;
   return {
     get team() { return team; },
-    store, lines, notified, continued, changed, unread, said, bots, audiences, starters, dataDir, inboxOf,
+    store, lines, tags, notified, continued, changed, unread, said, bots, audiences, starters, dataDir, inboxOf,
     /** The server starts again: the inbox reads back what it kept, over the same conversations. */
     restart: () => { team.stop(); team = make(); },
     deleteThread: (threadId: string) => { threads.delete(threadId); emit({ type: "thread.deleted", threadId }); },

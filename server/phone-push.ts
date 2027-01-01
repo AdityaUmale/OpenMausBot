@@ -1,5 +1,5 @@
 // Closed-app phone alerts. A paired phone registers its APNs or FCM device token here; when an approval, a question, a
-// sign-in request, a finished reply, a bot's suggestion, what it watches or the brief would reach a phone that holds no
+// sign-in request, a finished reply, a group tag on iPhone, a bot's suggestion, what it watches or the brief would reach a phone that holds no
 // live event stream, this asks the push relay in the hosted control plane to wake it, with the installation credential
 // this server already has; a Cloud home, which has none, asks its Admin to relay instead (phone-push-admin.ts). The push
 // carries no message text: kind, a title from names alone, from the line the person wrote for that routine or, for a phone
@@ -40,7 +40,7 @@ import {
 } from "../shared/phone-push.ts";
 import type { Notification } from "../shared/notification.ts";
 import { writeFileAtomic } from "./atomic.ts";
-import { URGENT_TITLE, urgencyOf } from "./notify.ts";
+import { type RoomMention, URGENT_TITLE, urgencyOf } from "./notify.ts";
 import { cloudHomePushAccess, cloudHomePushRequest, type CloudHomePushAccess } from "./phone-push-admin.ts";
 import { routinePushLine } from "./routine-push-line.ts";
 import { conversationLanguage, serverLine, type ServerLineKey } from "./server-lines.ts";
@@ -76,7 +76,7 @@ const RELAY_TIMEOUT_MS = 10_000;
 
 /** What wakes a closed app. The relay and released phones know only `PushKind`: a suggestion, a watch and a brief go out
  * as `done`. */
-type WakeKind = PushKind | "suggestion" | "watch" | "brief";
+type WakeKind = PushKind | "suggestion" | "watch" | "brief" | "mention";
 
 const TITLES: Record<WakeKind, ServerLineKey> = {
   approval: "server.notify.approval",
@@ -86,6 +86,7 @@ const TITLES: Record<WakeKind, ServerLineKey> = {
   suggestion: "server.notify.suggestion",
   watch: "server.notify.watch",
   brief: "server.notify.brief",
+  mention: "server.notify.mention",
 };
 
 const isWakeKind = (kind: string): kind is WakeKind => Object.hasOwn(TITLES, kind);
@@ -217,6 +218,7 @@ function wants(device: StoredDevice, job: Pick<Job, "push" | "kind" | "urgent">)
 }
 
 function silenced(device: StoredDevice, job: Pick<Job, "push" | "kind" | "urgent" | "routine">): boolean {
+  if (job.kind === "mention" && device.platform !== "apns") return true;
   if (device.mutedBots?.includes(job.push.botId)) return true;
   if (switchFor(device, job.kind) === false) return true;
   if (job.routine) {
@@ -231,6 +233,7 @@ function silenced(device: StoredDevice, job: Pick<Job, "push" | "kind" | "urgent
  * or the bot's name and the notification's `pushLine`: the person's words on the routine, or what a watch is about. */
 export function phonePushNotification(notification: PushableNotification, room?: { id: string; name: string }): PhonePushNotification | null {
   if (!isWakeKind(notification.kind) || !PUSH_ID.test(notification.botId) || !PUSH_ID.test(notification.threadId)) return null;
+  if (notification.kind === "mention" && (!room || notification.groupId !== room.id || !PUSH_ID.test(room.id))) return null;
   const botName = clip(notification.botName, PUSH_NAME_MAX) || "MausBot";
   const roomName = room && PUSH_ID.test(room.id) ? clip(room.name, PUSH_NAME_MAX) : "";
   const language = conversationLanguage(notification.threadId);
@@ -535,12 +538,16 @@ export class PhonePush {
    * and would have been shown the frame (`reaches`, the event stream's own audience rule) gets a push queued. Never
    * throws. With no account, the phone's registration is kept for a later send.
    */
-  offer(frame: { notification: unknown; seq: number; directReply?: boolean }, reaches: (key: string) => boolean): void {
+  offer(frame: { notification: unknown; seq: number; directReply?: boolean; roomMention?: RoomMention }, reaches: (key: string) => boolean): void {
     try {
       if (!this.devices.length) return;
       const status = this.status();
       if (status === "off" || (status === "no-account" && this.warnedNoAccount)) return;
-      const notification = pushableOf(frame.notification);
+      const item = pushableOf(frame.notification);
+      // Inbox handoffs also use "mention". Only the tag recognizers supply a room origin.
+      const notification: PushableNotification | null = item?.kind === "mention"
+        ? frame.roomMention ? { kind: "mention", ...frame.roomMention } : null
+        : item;
       if (!notification || !isWakeKind(notification.kind)) return;
       const room = this.options.room(notification), watched = notification.kind === "watch";
       const push = phonePushNotification(watched ? { ...notification, pushLine: undefined } : notification, room);

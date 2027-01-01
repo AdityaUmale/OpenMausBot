@@ -70,7 +70,7 @@ export interface TeamMessagesDeps {
   confined?(threadId: string): boolean;
   /** People assigned to each named department, so @Department mentions reach that department's people too. */
   departmentMembers?: () => Record<string, ReadonlyArray<{ email?: string }>>;
-  notify(notification: Notification): void;
+  notify: PersonInboxDeps["send"];
   /** The inbox of a place that is no team's. */
   place?: PlaceInbox | null;
   /** Off a team: who `to` may name besides the bots here (message-person-bots.ts). */
@@ -394,6 +394,7 @@ export function createTeamMessages(deps: TeamMessagesDeps) {
         told.add(to.key);
         inbox.deliver(to.key, {
           kind: "message", reason: "mentioned", from: { name: speaker.name, botId: speaker.id }, to: "bot", origin: originOf(at, threadId, text.id), text: hit.excerpt,
+          ...(group && !group.dm && speaker.notifications !== false ? { roomMention: { botId: speaker.id, botName: speaker.name, threadId, groupId: group.id } } : {}),
           title: group ? `${speaker.name} mentioned you in ${group.name}` : `${speaker.name} mentioned you`, notify: "mention", representable: true,
         });
       }
