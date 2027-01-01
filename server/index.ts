@@ -205,7 +205,7 @@ import { assertWithinBudget, noteSpend, setBudgetRefusal, spendAlertText, spendS
 import { fleetAvailable, fleetSocketPath } from "./fleet-client.ts";
 import { HOSTED_CONTRACT_HEADER, HOSTED_CONTRACT_METADATA, HOSTED_CONTRACT_VERSION } from "./hosted-contract.ts";
 import { cliProbeEnvironment, testCliBinary } from "./cli-probe.ts";
-import { buildMentionNotification, buildNoticeNotification, buildNotification, buildSpendNotification, type Notification, unaskedBotThread } from "./notify.ts";
+import { currentRoomMention, buildMentionNotification, buildNoticeNotification, buildNotification, buildSpendNotification, type Notification, type RoomMention, unaskedBotThread } from "./notify.ts";
 import {
   isModelVariant,
   TurnNotStartedError, TurnAuthenticationRefusedError, TurnUsageLimitRefusedError,
@@ -4564,7 +4564,7 @@ const wants = (client: SseClient, kind: string) => (kind !== "screen" || client.
 const streamCursor = (raw: string | string[] | undefined) => parseStreamCursor(STREAM_ID, raw);
 
 /** `adminOnly` frames are withheld from client sessions, live and on replay; a `person`'s frames reach only their streams; `whole`: BotFramesDeps. */
-function broadcast(payload: Record<string, unknown>, options: { directReply?: boolean; adminOnly?: boolean; person?: string; whole?: Record<string, unknown> | null; oneThread?: boolean } = {}) {
+function broadcast(payload: Record<string, unknown>, options: { roomMention?: RoomMention; directReply?: boolean; adminOnly?: boolean; person?: string; whole?: Record<string, unknown> | null; oneThread?: boolean } = {}) {
   // Close stale email streams before any further workspace data is delivered.
   sessions.recheckMembership();
   const seq = ++lastSeq, kind = String(payload.kind ?? ""), id = `${STREAM_ID}:${seq}`;
@@ -4575,7 +4575,7 @@ function broadcast(payload: Record<string, unknown>, options: { directReply?: bo
     return { json, clientJson: clientPayload === null ? null : clientPayload === payload ? json : numberedJson(clientPayload, seq), payload };
   };
   const event: ReplayFrame = { seq, kind, ...bodyOf(payload), person: options.person, ...(options.whole === undefined ? {} : { whole: options.whole && bodyOf(options.whole), oneThread: options.oneThread }) };
-  replayBuffer.push(event); if (kind === "notify") phonePush.offer({ notification: payload.notification, seq, directReply: options.directReply }, (key) => pushReaches(key, payload, options)); if (kind === "notify" || kind === "bot" || kind === "runtime") phoneActivity.offer(payload);
+  replayBuffer.push(event); if (kind === "notify") phonePush.offer({ notification: payload.notification, seq, roomMention: options.roomMention, directReply: options.directReply }, (key) => pushReaches(key, payload, options)); if (kind === "notify" || kind === "bot" || kind === "runtime") phoneActivity.offer(payload);
   const ownGroups: OwnGroupFrames | undefined = kind === "group" && sseClients.size > 1 ? new Map() : undefined;
   const projected = ownGroups && new Map<Record<string, unknown>, string>();
   for (const client of Array.from(sseClients)) {
@@ -4603,10 +4603,12 @@ const streamFor = (client: Pick<SseClient, "person">, person: string | undefined
 /** What a stream for `auth` is shown; a phone with no stream open is judged by the same view (pushReaches). */
 function streamView(auth: RequestAuth, viewer: Viewer = viewerFor(auth)): StreamView { const visibleNow = visibleTo(viewer); return { admin: auth.scopes.includes("admin"), viewer, ask: teamOwners.viewer(auth), seen: viewer.kind === "all" && !visibleNow.filtersThreads ? { bots: new Set(), groups: new Set() } : { bots: new Set(store.bots.filter((bot) => visibleNow.bot(bot.id)).map((bot) => bot.id)), groups: new Set(store.groups.filter((group) => visibleNow.group(group.id)).map((group) => group.id)) }, ...(CLOUD_TEAM && auth.kind === "session" ? { person: auth.session } : {}), ...(SELF_HOSTED && auth.kind === "session" ? { profileSession: auth.session } : {}) }; }
 /** Whether the phone behind `key` would have been sent this frame had its stream been open: broadcast's own rule. */
-function pushReaches(key: string, payload: Record<string, unknown>, options: { adminOnly?: boolean; person?: string }): boolean {
+function pushReaches(key: string, payload: Record<string, unknown>, options: { roomMention?: RoomMention; adminOnly?: boolean; person?: string }): boolean {
   const session = key.startsWith("session:") ? sessions.record(key.slice("session:".length)) : null;
   const auth: RequestAuth | null = key.startsWith("companion:") ? { kind: "loopback", scopes: ["admin", "client"], companionDevice: key.slice("companion:".length) } : session ? { kind: "session", session, via: "bearer", scopes: session.scopes } : null;
-  const view = auth && streamView(auth); return view !== null && (view.admin || !options.adminOnly) && teamOwners.reaches(view.ask, payload) && streamFor(view, options.person) && memberPayload(view, payload) !== null; }
+  const view = auth && streamView(auth), tag = options.roomMention;
+  if (tag && (!view || (!CLOUD_TEAM && !view.admin) || !visibleTo(view.viewer).thread(tag.threadId) || !currentRoomMention(store, tag))) return false;
+  return view !== null && (view.admin || !options.adminOnly) && teamOwners.reaches(view.ask, payload) && streamFor(view, options.person) && memberPayload(view, payload) !== null; }
 
 function memberPayload(client: StreamView, payload: Record<string, unknown>, ownGroups?: OwnGroupFrames): Record<string, unknown> | null {
   if (client.person && payload.kind === "group") payload = personRooms.ownGroupPayload(ownGroups ?? new Map(), personKey(client.person), payload) ?? payload;
@@ -4793,9 +4795,9 @@ const providerLabel = (provider: string): string => {
 const quietTurnThreads = new Set<string>(); const doneNotice = createDoneNotice({ awaitingTeammates: (threadId) => coordinator.awaitingTeammateThreads().has(threadId) || checkWork.holds(threadId), queuedFollowUp: hasQueuedPersonMessage }); const personWaits = createPersonWaits({ store, notify, cardsSince: cardRowsSince, waitingElsewhere: askCards.showWaitingOnCardChip, waitSettled: askCards.settleWaitingOnCardChip, waitResumed: askCards.reopenWaitingOnCardChip, heldElsewhere: (threadId) => signInResume.holds(threadId) });
 const botsBeingDeleted = new Set<string>(); const QUIET_TURN_NEWS: ReadonlySet<Notification["kind"]> = new Set(["done", "turn-failed", "incident"]); /** Show and tell's own conversation (POST /api/bots/:id/tasks `quiet`). */ const quietTask = (threadId: string): boolean => { const owner = store.botByThread(threadId); return Boolean(owner && store.taskByThread(owner.id, threadId)?.quiet); };
 
-function notify(notification: Notification | null, how?: { routine?: boolean; summary?: boolean; directReply?: boolean }) {
+function notify(notification: Notification | null, how?: { routine?: boolean; summary?: boolean; roomMention?: RoomMention; directReply?: boolean }) {
   if (notification && QUIET_TURN_NEWS.has(notification.kind) && (botsBeingDeleted.has(notification.botId) || quietTurnThreads.has(notification.threadId) || quietTask(notification.threadId))) return;
-  const routed = notification && teamMessages.route(notification, how); if (routed) broadcast({ kind: "notify", notification: logNotification(routed) }, { directReply: how?.directReply && routed.threadId === notification?.threadId && routed.botId === notification.botId }); teamAway.notified(notification, routed, how);
+  const routed = notification && teamMessages.route(notification, how); if (routed) broadcast({ kind: "notify", notification: logNotification(routed) }, { roomMention: how?.roomMention, directReply: how?.directReply && routed.threadId === notification?.threadId && routed.botId === notification.botId }); teamAway.notified(notification, routed, how);
 }
 
 const roomTurnLevels = createRoomTurnLevels();
@@ -6630,7 +6632,7 @@ bus.subscribe((event: RuntimeEvent) => {
           });
         }
         liveTurnByThread.delete(event.threadId);
-        if (event.ok && !stopped && speakingBot) notify(buildMentionNotification(store, speakingBot, group, { threadId: event.threadId, turnId: completedTurnId, reply, profileName: CLOUD_TEAM ? undefined : cfg.profile?.name }));
+        if (event.ok && !stopped && speakingBot) notify(buildMentionNotification(store, speakingBot, group, { threadId: event.threadId, turnId: completedTurnId, reply, profileName: CLOUD_TEAM ? undefined : cfg.profile?.name }), CLOUD_TEAM ? undefined : { roomMention: { botId: speakingBot.id, botName: speakingBot.name, groupId: group.id, threadId: event.threadId } });
       }
       if (speaker) {
         releaseTurnResources(turnResourceOwners.get(event.threadId));

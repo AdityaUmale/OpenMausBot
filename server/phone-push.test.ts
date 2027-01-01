@@ -693,6 +693,37 @@ describe("offering a notify frame", () => {
     ]);
   });
 
+  it("wakes only an eligible iPhone for an explicit group tag, without a reply preview", async () => {
+    const liveKeys = new Set<string>();
+    const { push, relay } = harness({ liveKeys, room: () => ({ id: "grp_1", name: "Launch" }) });
+    const phone = { platform: "apns" as const, token: APNS, pairing: "pair-tag-aaaa" };
+    await push.register(OTHER, { platform: "fcm", token: FCM });
+    const roomMention = { botId: "bot_1", botName: "Scout", threadId: "th_1", groupId: "grp_1" };
+    const item = notification({ kind: "mention", botId: "inbox", threadId: "home", groupId: "grp_1", id: "213c2f78-e20c-4bd3-a57d-0960c20fc20b", body: "private" });
+    const frame = { notification: item, seq: 1, roomMention };
+    for (const prefs of [{ mutedBots: ["bot_1"] }, { kinds: [] }]) {
+      await push.register(PHONE, { ...phone, ...prefs });
+      push.offer(frame, everyone);
+      await push.flush();
+    }
+    await push.register(PHONE, { ...phone, kinds: ["done"] });
+    push.offer({ notification: item, seq: 2 }, everyone);
+    push.offer({ ...frame, roomMention: { ...roomMention, groupId: "wrong" } }, everyone);
+    push.offer(frame, () => false);
+    liveKeys.add(PHONE);
+    push.offer(frame, everyone);
+    liveKeys.clear();
+    await push.flush();
+    expect(relay.sends()).toEqual([]);
+    push.offer(frame, everyone);
+    await push.flush();
+    expect(relay.sends().map((call) => call.body.notification)).toEqual([
+      { kind: "done", title: "Scout mentioned you", botId: "bot_1", botName: "Scout", threadId: "th_1", roomId: "grp_1", roomName: "Launch" },
+    ]);
+    expect(JSON.stringify(relay.sends())).not.toContain("private");
+    expect(relay.sends()[0]?.preview).toBeUndefined();
+  });
+
   it("names the room beside the push but never in the lock screen's title, and leaves a frame alone that is not a notification", async () => {
     const { push, relay } = harness({ room: () => ({ id: "grp_1", name: "Launch\nteam" }) });
     await push.register(PHONE, { platform: "apns", token: APNS });

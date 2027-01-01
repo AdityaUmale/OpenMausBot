@@ -14,7 +14,7 @@ import { z } from "zod";
 import { botOwner } from "../../shared/bot-owner.ts";
 import type { InboxItem, InboxRow, InboxTab, InboxTask, InboxView } from "../../shared/inbox.ts";
 import { liveCardKind } from "../../shared/live-approval.ts";
-import type { Notification } from "../../shared/notification.ts";
+import type { Notification, RoomMention } from "../notify.ts";
 import { ASK_NOTIFICATIONS } from "../ask-routing.ts";
 import { writeFileAtomic } from "../atomic.ts";
 import { audienceMember, type Audience } from "../audience.ts";
@@ -82,6 +82,7 @@ export interface Delivery {
   /** The notification's title and kind. */
   title: string;
   notify: Notification["kind"];
+  roomMention?: RoomMention;
   /** An ask's card, copied so it is answered here as there. */
   card?: NonNullable<Message["card"]>;
   /** Answered by their assistant, which their inbox says. */
@@ -110,7 +111,7 @@ export interface PersonInboxDeps {
   /** Whether one person may write in a room thread, as their own session would; absent: whoever sees it. */
   posts?(person: string, threadId: string): boolean;
   /** Sends a notification as it is, past `route`. */
-  send(notification: Notification): void;
+  send(notification: Notification, how?: { roomMention?: RoomMention }): void;
   /** The person an ask in this conversation is for; null: the Admins. */
   askedPerson(botId: string | undefined, threadId: string): string | null;
   /** The conversation that handed work into this one, when it was handed. */
@@ -308,10 +309,10 @@ export function createPersonInbox(deps: PersonInboxDeps) {
     }
   }
 
-  function notifyItem(item: Item, title: string, kind: Notification["kind"], body: string): void {
+  function notifyItem(item: Item, title: string, delivery: Delivery, body: string): void {
     const bot = store.bot(item.botId);
     if (!bot || bot.notifications === false) return;
-    deps.send({ kind, botId: bot.id, botName: bot.name, threadId: item.threadId, title, body: oneLine(body, 200), forPerson: item.person, ...(bot.avatarUrl ? { avatarUrl: bot.avatarUrl } : {}) });
+    deps.send({ kind: delivery.notify, botId: bot.id, botName: bot.name, threadId: item.threadId, title, body: oneLine(body, 200), forPerson: item.person, ...(bot.avatarUrl ? { avatarUrl: bot.avatarUrl } : {}) }, { roomMention: delivery.roomMention });
   }
 
   /** The person's shared facts: the notes and the work of their bots the whole team sees, and nothing private. */
@@ -331,7 +332,7 @@ export function createPersonInbox(deps: PersonInboxDeps) {
     const origin = delivery.origin;
     if (!at) {
       const bot = origin && deps.sees(to, origin.threadId) && !delivery.card ? store.bot(origin.botId) : null;
-      if (bot && !delivery.quiet) deps.send({ kind: delivery.notify, botId: bot.id, botName: bot.name, threadId: origin!.threadId, title: delivery.title, body: oneLine(delivery.text, 200), forPerson: to, ...(origin!.groupId ? { groupId: origin!.groupId } : {}) });
+      if (bot && !delivery.quiet) deps.send({ kind: delivery.notify, botId: bot.id, botName: bot.name, threadId: origin!.threadId, title: delivery.title, body: oneLine(delivery.text, 200), forPerson: to, ...(origin!.groupId ? { groupId: origin!.groupId } : {}) }, { roomMention: delivery.roomMention });
       return null;
     }
     const wire: InboxItem = {
@@ -359,7 +360,7 @@ export function createPersonInbox(deps: PersonInboxDeps) {
     mark(at.threadId);
     store.patchTask(at.bot.id, at.threadId, { unread: true });
     if (delivery.representable && deps.representative) void represent(item, delivery, at.bot);
-    else if (!delivery.quiet) notifyItem(item, delivery.title, delivery.notify, delivery.text);
+    else if (!delivery.quiet) notifyItem(item, delivery.title, delivery, delivery.text);
     return item;
   }
 
@@ -382,8 +383,8 @@ export function createPersonInbox(deps: PersonInboxDeps) {
       || deps.starters.get(item.threadId) !== item.person) return;
     if (answer && answerItem(item, answer, "assistant").status === 200) {
       if (stopped || line(item)?.inbox?.answers?.at(-1)?.by !== "assistant") return;
-      notifyItem(item, serverLine(conversationLanguage(item.threadId), "server.notify.assistantAnswered", { title: delivery.title }), delivery.notify, `${delivery.text} → ${answer}`);
-    } else notifyItem(item, delivery.title, delivery.notify, delivery.text);
+      notifyItem(item, serverLine(conversationLanguage(item.threadId), "server.notify.assistantAnswered", { title: delivery.title }), delivery, `${delivery.text} → ${answer}`);
+    } else notifyItem(item, delivery.title, delivery, delivery.text);
   }
 
   /** The person answered this line, or their assistant did: the answer goes back where it came from. `typed`: the person
